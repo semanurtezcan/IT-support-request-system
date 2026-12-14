@@ -14,6 +14,7 @@ import Modal from '../components/Modal';
 import Spinner from '../components/Spinner';
 import {
   STATUS_META, PRIORITY_META, STAFF_TRANSITIONS, formatDateTime, timeAgo,
+  MAX_FILE_SIZE, MAX_FILE_SIZE_MESSAGE, ACCEPTED_FILE_TYPES, statusLabel,
 } from '../utils/constants';
 
 export default function TicketDetail() {
@@ -89,16 +90,25 @@ export default function TicketDetail() {
   async function handleAddComment(e) {
     e.preventDefault();
     if (!commentText.trim()) return;
+    if (commentFile && commentFile.size > MAX_FILE_SIZE) {
+      setActionError(MAX_FILE_SIZE_MESSAGE);
+      return;
+    }
     setPosting(true);
     setActionError('');
     try {
       const res = await commentsApi.add(id, { message: commentText.trim(), is_internal: commentInternal });
-      if (commentFile) {
-        await attachmentsApi.upload(id, commentFile, res.data.comment.id);
-      }
       setCommentText('');
       setCommentInternal(false);
-      setCommentFile(null);
+      if (commentFile) {
+        // Yorum kaydedildi; dosya yüklenemezse yorumu tekrar göndermeye gerek kalmasın
+        try {
+          await attachmentsApi.upload(id, commentFile, res.data.comment.id);
+        } catch (uploadErr) {
+          setActionError(`Yorumunuz gönderildi ancak dosya eklenemedi: ${getErrorMessage(uploadErr)}`);
+        }
+        setCommentFile(null);
+      }
       await load();
     } catch (err) {
       setActionError(getErrorMessage(err));
@@ -195,7 +205,8 @@ export default function TicketDetail() {
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium text-ink">
                       {c.author_name}
-                      {c.is_internal && (
+                      {/* is_internal SQLite'tan 0/1 gelir; `0 && ...` React'te ekrana "0" yazdırır */}
+                      {Boolean(c.is_internal) && (
                         <span className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" style={{ backgroundColor: PRIORITY_META.high.color }}>
                           Dahili Not
                         </span>
@@ -234,7 +245,15 @@ export default function TicketDetail() {
                   <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate hover:text-ink">
                     <Paperclip size={14} />
                     {commentFile ? commentFile.name : 'Dosya ekle'}
-                    <input type="file" className="hidden" onChange={(e) => setCommentFile(e.target.files?.[0] || null)} />
+                    <input
+                      type="file"
+                      accept={ACCEPTED_FILE_TYPES}
+                      className="hidden"
+                      onChange={(e) => {
+                        setCommentFile(e.target.files?.[0] || null);
+                        e.target.value = ''; // aynı dosya tekrar seçilebilsin
+                      }}
+                    />
                   </label>
                   {isStaff && (
                     <label className="flex items-center gap-1.5 text-xs text-slate">
@@ -263,9 +282,13 @@ export default function TicketDetail() {
                     <Clock size={14} className="mt-0.5 shrink-0 text-slate" />
                     <p className="text-slate">
                       <span className="font-medium text-ink">{h.changed_by_name}</span>{' '}
-                      {h.field_name === 'status' && <>durumu <strong>{h.old_value}</strong> → <strong>{h.new_value}</strong> yaptı</>}
+                      {h.field_name === 'created' && <>ticket'ı oluşturdu</>}
+                      {h.field_name === 'status' && <>durumu <strong>{statusLabel(h.old_value)}</strong> → <strong>{statusLabel(h.new_value)}</strong> yaptı</>}
                       {h.field_name === 'priority' && <>önceliği <strong>{PRIORITY_META[h.old_value]?.label || h.old_value}</strong> → <strong>{PRIORITY_META[h.new_value]?.label || h.new_value}</strong> yaptı</>}
                       {h.field_name === 'assigned_to' && <>atamayı <strong>{h.old_value || 'Atanmamış'}</strong> → <strong>{h.new_value}</strong> yaptı</>}
+                      {h.field_name === 'title' && <>başlığı <strong>{h.old_value}</strong> → <strong>{h.new_value}</strong> olarak değiştirdi</>}
+                      {h.field_name === 'category' && <>kategoriyi <strong>{h.old_value}</strong> → <strong>{h.new_value}</strong> yaptı</>}
+                      {h.field_name === 'description' && <>açıklamayı güncelledi</>}
                       {' '}· {formatDateTime(h.created_at)}
                     </p>
                   </li>
@@ -349,10 +372,17 @@ export default function TicketDetail() {
                 + Dosya Ekle
                 <input
                   type="file"
+                  accept={ACCEPTED_FILE_TYPES}
                   className="hidden"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) await runAction(() => attachmentsApi.upload(id, f));
+                    e.target.value = ''; // aynı dosya tekrar seçilebilsin
+                    if (!f) return;
+                    if (f.size > MAX_FILE_SIZE) {
+                      setActionError(MAX_FILE_SIZE_MESSAGE);
+                      return;
+                    }
+                    await runAction(() => attachmentsApi.upload(id, f));
                   }}
                 />
               </label>

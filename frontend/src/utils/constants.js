@@ -29,6 +29,16 @@ export const STAFF_TRANSITIONS = {
 
 export const ROLE_LABELS = { employee: 'Çalışan', it_staff: 'IT Personeli', admin: 'Yönetici' };
 
+// Dosya yükleme sınırları (backend ile aynı: en fazla 10 MB)
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_FILE_SIZE_MESSAGE = 'Dosya boyutu en fazla 10 MB olabilir.';
+export const ACCEPTED_FILE_TYPES = '.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.zip';
+
+// Geçmiş kayıtlarında durum adları Türkçe etiketle saklanır; eski kayıtlardaki ham anahtarları da etikete çevirir.
+export function statusLabel(value) {
+  return STATUS_META[value]?.label || value;
+}
+
 export function formatDateTime(value) {
   if (!value) return '—';
   const d = new Date(value.replace(' ', 'T') + 'Z');

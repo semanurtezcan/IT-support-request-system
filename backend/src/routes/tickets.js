@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { authenticate, authorize, asyncHandler, ApiError } = require('../middleware');
+const { authenticate, authorize, asyncHandler, ApiError, asText, asId } = require('../middleware');
 const { PRIORITIES, STATUS_LABELS, canStaffTransition, generateTicketNumber } = require('../constants');
 const { notify, logHistory, TICKET_SELECT, getTicketOr404, notifyItStaffAndAdmins } = require('../services');
 
@@ -18,7 +18,17 @@ function assertAccess(ticket, user) {
 // LİSTELEME
 // ---------------------------------------------------------------------------
 router.get('/', (req, res) => {
-  const { status, priority, category_id, department_id, assigned_to, search, scope, page = 1, pageSize = 20 } = req.query;
+  // Sorgu parametresi tek bir metin değilse (örn. ?status[]=a) yok sayılır
+  const q = (name) => (typeof req.query[name] === 'string' && req.query[name] !== '' ? req.query[name] : null);
+  const status = q('status');
+  const priority = q('priority');
+  const category_id = q('category_id');
+  const department_id = q('department_id');
+  const assigned_to = q('assigned_to');
+  const search = q('search');
+  const scope = q('scope');
+  const page = q('page') || 1;
+  const pageSize = q('pageSize') || 20;
   const where = [];
   const params = [];
 
@@ -60,12 +70,17 @@ router.get('/', (req, res) => {
 // OLUŞTURMA
 // ---------------------------------------------------------------------------
 router.post('/', asyncHandler(async (req, res) => {
-  const { title, description, category_id, priority } = req.body;
-  if (!title || !title.trim()) throw new ApiError(400, 'Başlık zorunludur.');
-  if (!description || !description.trim()) throw new ApiError(400, 'Açıklama zorunludur.');
-  if (!category_id) throw new ApiError(400, 'Kategori seçimi zorunludur.');
+  const title = asText(req.body.title);
+  const description = asText(req.body.description);
+  const { priority } = req.body;
+  if (!title) throw new ApiError(400, 'Başlık zorunludur.');
+  if (!description) throw new ApiError(400, 'Açıklama zorunludur.');
+  if (req.body.category_id === undefined || req.body.category_id === null || req.body.category_id === '') {
+    throw new ApiError(400, 'Kategori seçimi zorunludur.');
+  }
 
-  const category = db.prepare('SELECT * FROM categories WHERE id = ? AND is_active = 1').get(category_id);
+  const categoryId = asId(req.body.category_id);
+  const category = categoryId && db.prepare('SELECT * FROM categories WHERE id = ? AND is_active = 1').get(categoryId);
   if (!category) throw new ApiError(400, 'Geçersiz kategori.');
 
   const finalPriority = PRIORITIES.includes(priority) ? priority : 'medium';
@@ -74,9 +89,10 @@ router.post('/', asyncHandler(async (req, res) => {
   const result = db.prepare(`
     INSERT INTO tickets (ticket_number, title, description, category_id, priority, status, created_by, department_id)
     VALUES (?, ?, ?, ?, ?, 'new', ?, ?)
-  `).run(ticketNumber, title.trim(), description.trim(), category_id, finalPriority, req.user.id, req.user.department_id);
+  `).run(ticketNumber, title, description, category.id, finalPriority, req.user.id, req.user.department_id);
 
   const ticket = getTicketOr404(result.lastInsertRowid);
+  logHistory(ticket.id, req.user.id, 'created', null, ticket.ticket_number);
   notifyItStaffAndAdmins(`Yeni ticket oluşturuldu: ${ticket.ticket_number} — ${ticket.title}`, ticket.id);
 
   res.status(201).json({ ticket });
@@ -104,20 +120,34 @@ router.put('/:id', asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Bu ticket artık işleme alındığı için düzenlenemez.');
   }
 
-  const { title, description, category_id } = req.body;
-  if (category_id) {
-    const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(category_id);
-    if (!category) throw new ApiError(400, 'Geçersiz kategori.');
-  }
+  // Gönderilmeyen (veya boş) alanlar mevcut değerini korur
+  const newTitle = asText(req.body.title) || ticket.title;
+  const newDescription = asText(req.body.description) || ticket.description;
 
-  db.prepare(`
-    UPDATE tickets SET title = ?, description = ?, category_id = ?, updated_at = datetime('now') WHERE id = ?
-  `).run(
-    title ? title.trim() : ticket.title,
-    description ? description.trim() : ticket.description,
-    category_id || ticket.category_id,
-    ticket.id
-  );
+  let newCategory = null;
+  const hasCategory = req.body.category_id !== undefined && req.body.category_id !== null && req.body.category_id !== '';
+  if (hasCategory) {
+    const categoryId = asId(req.body.category_id);
+    newCategory = categoryId && db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId);
+    if (!newCategory) throw new ApiError(400, 'Geçersiz kategori.');
+    // Pasif bir kategoriye geçiş yapılamaz (ticket zaten o kategorideyse sorun yok)
+    if (newCategory.id !== ticket.category_id && !newCategory.is_active) throw new ApiError(400, 'Geçersiz kategori.');
+  }
+  const newCategoryId = newCategory ? newCategory.id : ticket.category_id;
+
+  const titleChanged = newTitle !== ticket.title;
+  const descriptionChanged = newDescription !== ticket.description;
+  const categoryChanged = newCategoryId !== ticket.category_id;
+
+  if (titleChanged || descriptionChanged || categoryChanged) {
+    db.prepare(`
+      UPDATE tickets SET title = ?, description = ?, category_id = ?, updated_at = datetime('now') WHERE id = ?
+    `).run(newTitle, newDescription, newCategoryId, ticket.id);
+
+    if (titleChanged) logHistory(ticket.id, req.user.id, 'title', ticket.title, newTitle);
+    if (descriptionChanged) logHistory(ticket.id, req.user.id, 'description', null, null);
+    if (categoryChanged) logHistory(ticket.id, req.user.id, 'category', ticket.category_name, newCategory.name);
+  }
 
   res.json({ ticket: getTicketOr404(ticket.id) });
 }));
@@ -148,11 +178,16 @@ router.put('/:id/assign', authorize('it_staff', 'admin'), asyncHandler(async (re
   const ticket = getTicketOr404(req.params.id);
   if (!ticket) throw new ApiError(404, 'Ticket bulunamadı.');
 
-  const { assigned_to } = req.body;
-  const staffMember = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'it_staff' AND is_active = 1").get(assigned_to);
+  const assignedTo = asId(req.body.assigned_to);
+  const staffMember = assignedTo && db.prepare("SELECT * FROM users WHERE id = ? AND role = 'it_staff' AND is_active = 1").get(assignedTo);
   if (!staffMember) throw new ApiError(400, 'Geçerli bir IT personeli seçmelisiniz.');
 
   const newStatus = ticket.status === 'new' ? 'assigned' : ticket.status;
+
+  // Ticket zaten bu kişideyse (ve durum da değişmeyecekse) geçmişe/bildirime tekrar yazılmaz
+  if (ticket.assigned_to === staffMember.id && ticket.status === newStatus) {
+    return res.json({ ticket: getTicketOr404(ticket.id) });
+  }
 
   db.prepare(`
     UPDATE tickets SET assigned_to = ?, status = ?, updated_at = datetime('now') WHERE id = ?
@@ -174,7 +209,7 @@ router.put('/:id/status', authorize('it_staff', 'admin'), asyncHandler(async (re
   const ticket = getTicketOr404(req.params.id);
   if (!ticket) throw new ApiError(404, 'Ticket bulunamadı.');
 
-  const { status: newStatus } = req.body;
+  const newStatus = typeof req.body.status === 'string' ? req.body.status : '';
   if (!canStaffTransition(ticket.status, newStatus)) {
     throw new ApiError(409, `"${STATUS_LABELS[ticket.status]}" durumundan "${STATUS_LABELS[newStatus] || newStatus}" durumuna geçilemez.`);
   }
@@ -184,8 +219,18 @@ router.put('/:id/status', authorize('it_staff', 'admin'), asyncHandler(async (re
   const params = [newStatus];
 
   if (assignSelf) { fields.push('assigned_to = ?'); params.push(req.user.id); }
-  if (newStatus === 'resolved') { fields.push("resolved_at = datetime('now')"); }
-  if (newStatus !== 'resolved' && ticket.status === 'resolved') { fields.push('resolved_at = NULL'); }
+
+  // Çözülme / kapanma tarihleri:
+  //  - Çözüldü   → çözülme tarihi yazılır
+  //  - Kapatıldı → kapanma tarihi yazılır, çözülme tarihi korunur
+  //  - Diğer durumlar (yeniden açma / çalışmaya devam) → ikisi de temizlenir
+  if (newStatus === 'resolved') {
+    fields.push("resolved_at = datetime('now')", 'closed_at = NULL');
+  } else if (newStatus === 'closed') {
+    fields.push("closed_at = datetime('now')");
+  } else {
+    fields.push('resolved_at = NULL', 'closed_at = NULL');
+  }
 
   params.push(ticket.id);
   db.prepare(`UPDATE tickets SET ${fields.join(', ')} WHERE id = ?`).run(...params);
@@ -197,6 +242,7 @@ router.put('/:id/status', authorize('it_staff', 'admin'), asyncHandler(async (re
     waiting_user: `${ticket.ticket_number} numaralı ticket için sizden yanıt bekleniyor.`,
     resolved: `${ticket.ticket_number} numaralı ticket çözüldü olarak işaretlendi. Lütfen onaylayın.`,
     in_progress: `${ticket.ticket_number} numaralı ticket üzerinde çalışılıyor.`,
+    closed: `${ticket.ticket_number} numaralı ticket kapatıldı.`,
   };
   if (noteMap[newStatus]) notify(ticket.created_by, noteMap[newStatus], ticket.id);
 
@@ -213,8 +259,11 @@ router.put('/:id/priority', authorize('it_staff', 'admin'), asyncHandler(async (
   const { priority } = req.body;
   if (!PRIORITIES.includes(priority)) throw new ApiError(400, 'Geçersiz öncelik.');
 
-  db.prepare("UPDATE tickets SET priority = ?, updated_at = datetime('now') WHERE id = ?").run(priority, ticket.id);
-  logHistory(ticket.id, req.user.id, 'priority', ticket.priority, priority);
+  // Değer değişmediyse geçmişe "Yüksek → Yüksek" gibi anlamsız bir satır yazılmaz
+  if (priority !== ticket.priority) {
+    db.prepare("UPDATE tickets SET priority = ?, updated_at = datetime('now') WHERE id = ?").run(priority, ticket.id);
+    logHistory(ticket.id, req.user.id, 'priority', ticket.priority, priority);
+  }
 
   res.json({ ticket: getTicketOr404(ticket.id) });
 }));
@@ -247,11 +296,14 @@ router.put('/:id/resolution-response', authorize('employee'), asyncHandler(async
 // TİCKET GEÇMİŞİ (IT Staff / Admin)
 // ---------------------------------------------------------------------------
 router.get('/:id/history', authorize('it_staff', 'admin'), (req, res) => {
+  const ticket = getTicketOr404(req.params.id);
+  if (!ticket) throw new ApiError(404, 'Ticket bulunamadı.');
+
   const rows = db.prepare(`
     SELECT h.*, u.full_name AS changed_by_name
     FROM ticket_history h LEFT JOIN users u ON u.id = h.changed_by
     WHERE h.ticket_id = ? ORDER BY h.created_at ASC, h.id ASC
-  `).all(req.params.id);
+  `).all(ticket.id);
   res.json({ history: rows });
 });
 

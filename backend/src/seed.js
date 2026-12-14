@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DB_PATH = path.join(__dirname, '..', 'itdesk.sqlite');
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'itdesk.sqlite');
 
 ['', '-shm', '-wal'].forEach((suffix) => {
   const file = DB_PATH + suffix;

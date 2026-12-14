@@ -1,8 +1,10 @@
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { DatabaseSync } = require('node:sqlite');
+const { STATUS_LABELS } = require('./constants');
 
-const DB_PATH = path.join(__dirname, '..', 'itdesk.sqlite');
+// Varsayılan konum backend/itdesk.sqlite; testler geçici bir dosya kullanabilsin diye DB_PATH ile değiştirilebilir.
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'itdesk.sqlite');
 const db = new DatabaseSync(DB_PATH);
 
 db.exec('PRAGMA journal_mode = WAL');
@@ -151,49 +153,69 @@ if (userCount === 0) {
     return d.toISOString().slice(0, 19).replace('T', ' ');
   };
 
+  // Ticket numaraları içinde bulunulan yılla üretilir; geçmiş kayıtları uygulamanın çalışma
+  // anındaki biçimle aynıdır (durumlar Türkçe etiketlerle yazılır).
+  const year = new Date().getFullYear();
+  const number = (n) => `TCK-${year}-${String(n).padStart(6, '0')}`;
+  const S = STATUS_LABELS;
+
   const t1 = insertTicket.run({
-    ticket_number: 'TCK-2026-000001', title: 'Bilgisayarım açılmıyor', description: 'Bu sabah bilgisayarımı açmaya çalıştım ama güç düğmesine bastığımda hiçbir tepki vermiyor. Kablo bağlantılarını kontrol ettim, priz çalışıyor.',
+    ticket_number: number(1), title: 'Bilgisayarım açılmıyor', description: 'Bu sabah bilgisayarımı açmaya çalıştım ama güç düğmesine bastığımda hiçbir tepki vermiyor. Kablo bağlantılarını kontrol ettim, priz çalışıyor.',
     category_id: catIds['Donanım'], priority: 'critical', status: 'assigned',
     created_by: emp1, department_id: deptIds['Satış'], assigned_to: it1,
     created_at: daysAgo(2), updated_at: daysAgo(2, 11), resolved_at: null, closed_at: null,
   }).lastInsertRowid;
-  insertHistory.run(t1, it1, 'status', 'new', 'assigned', daysAgo(2, 11));
+  insertHistory.run(t1, emp1, 'created', null, number(1), daysAgo(2));
+  insertHistory.run(t1, it1, 'assigned_to', null, 'Ahmet Yılmaz', daysAgo(2, 11));
+  insertHistory.run(t1, it1, 'status', S.new, S.assigned, daysAgo(2, 11));
 
   const t2 = insertTicket.run({
-    ticket_number: 'TCK-2026-000002', title: 'Outlook e-posta gönderemiyorum', description: 'Outlook üzerinden e-posta göndermeye çalıştığımda "gönderilemedi" hatası alıyorum. Gelen kutusu normal çalışıyor, sadece gönderim yapamıyorum.',
+    ticket_number: number(2), title: 'Outlook e-posta gönderemiyorum', description: 'Outlook üzerinden e-posta göndermeye çalıştığımda "gönderilemedi" hatası alıyorum. Gelen kutusu normal çalışıyor, sadece gönderim yapamıyorum.',
     category_id: catIds['E-posta'], priority: 'high', status: 'in_progress',
     created_by: emp2, department_id: deptIds['Muhasebe / Finans'], assigned_to: it2,
     created_at: daysAgo(3), updated_at: daysAgo(1, 14), resolved_at: null, closed_at: null,
   }).lastInsertRowid;
   insertComment.run(t2, emp2, 'Hata mesajının ekran görüntüsünü de ekleyebilirim, gerekirse haber verin.', 0, daysAgo(3, 10));
   insertComment.run(t2, it2, 'Merhaba, hesap ayarlarınızı kontrol ediyorum. SMTP sunucu limitine takılmış olabilir.', 0, daysAgo(1, 14));
-  insertHistory.run(t2, it2, 'status', 'assigned', 'in_progress', daysAgo(1, 14));
+  insertHistory.run(t2, emp2, 'created', null, number(2), daysAgo(3));
+  insertHistory.run(t2, it2, 'assigned_to', null, 'Elif Demir', daysAgo(3, 11));
+  insertHistory.run(t2, it2, 'status', S.new, S.assigned, daysAgo(3, 11));
+  insertHistory.run(t2, it2, 'status', S.assigned, S.in_progress, daysAgo(1, 14));
 
   const t3 = insertTicket.run({
-    ticket_number: 'TCK-2026-000003', title: 'Yazıcıya bağlanamıyorum', description: '3. kattaki ağ yazıcısına belgelerimi gönderemiyorum, "yazıcı bulunamadı" hatası alıyorum.',
+    ticket_number: number(3), title: 'Yazıcıya bağlanamıyorum', description: '3. kattaki ağ yazıcısına belgelerimi gönderemiyorum, "yazıcı bulunamadı" hatası alıyorum.',
     category_id: catIds['Yazıcı'], priority: 'medium', status: 'resolved',
     created_by: emp1, department_id: deptIds['Satış'], assigned_to: it1,
     created_at: daysAgo(5), updated_at: daysAgo(4, 16), resolved_at: daysAgo(4, 16), closed_at: null,
   }).lastInsertRowid;
   insertComment.run(t3, it1, 'Yazıcı sürücüsünü yeniden kurdum, artık listede görünmeli. Deneyip onaylar mısınız?', 0, daysAgo(4, 16));
-  insertHistory.run(t3, it1, 'status', 'in_progress', 'resolved', daysAgo(4, 16));
+  insertHistory.run(t3, emp1, 'created', null, number(3), daysAgo(5));
+  insertHistory.run(t3, it1, 'assigned_to', null, 'Ahmet Yılmaz', daysAgo(5, 10));
+  insertHistory.run(t3, it1, 'status', S.new, S.assigned, daysAgo(5, 10));
+  insertHistory.run(t3, it1, 'status', S.assigned, S.in_progress, daysAgo(5, 12));
+  insertHistory.run(t3, it1, 'status', S.in_progress, S.resolved, daysAgo(4, 16));
 
-  insertTicket.run({
-    ticket_number: 'TCK-2026-000004', title: 'Şifremi unuttum', description: 'Şirket portalına giriş yapamıyorum, şifremi unuttum ve sıfırlama e-postası gelmedi.',
+  const t4 = insertTicket.run({
+    ticket_number: number(4), title: 'Şifremi unuttum', description: 'Şirket portalına giriş yapamıyorum, şifremi unuttum ve sıfırlama e-postası gelmedi.',
     category_id: catIds['Hesap / Şifre'], priority: 'medium', status: 'new',
     created_by: emp2, department_id: deptIds['Muhasebe / Finans'], assigned_to: null,
     created_at: daysAgo(0, 8), updated_at: daysAgo(0, 8), resolved_at: null, closed_at: null,
-  });
+  }).lastInsertRowid;
+  insertHistory.run(t4, emp2, 'created', null, number(4), daysAgo(0, 8));
 
   const t5 = insertTicket.run({
-    ticket_number: 'TCK-2026-000005', title: 'VPN bağlantı sorunu', description: 'Evden çalışırken VPN bağlantısı sürekli kopuyor, ortalama 10 dakikada bir yeniden bağlanmam gerekiyor.',
+    ticket_number: number(5), title: 'VPN bağlantı sorunu', description: 'Evden çalışırken VPN bağlantısı sürekli kopuyor, ortalama 10 dakikada bir yeniden bağlanmam gerekiyor.',
     category_id: catIds['Ağ / İnternet'], priority: 'high', status: 'closed',
     created_by: emp1, department_id: deptIds['Satış'], assigned_to: it2,
     created_at: daysAgo(7), updated_at: daysAgo(6, 12), resolved_at: daysAgo(6, 10), closed_at: daysAgo(6, 12),
   }).lastInsertRowid;
   insertComment.run(t5, it2, 'VPN istemcisini güncelledim, kararlılık sorunu giderilmiş olmalı.', 0, daysAgo(6, 10));
-  insertHistory.run(t5, it2, 'status', 'in_progress', 'resolved', daysAgo(6, 10));
-  insertHistory.run(t5, emp1, 'status', 'resolved', 'closed', daysAgo(6, 12));
+  insertHistory.run(t5, emp1, 'created', null, number(5), daysAgo(7));
+  insertHistory.run(t5, it2, 'assigned_to', null, 'Elif Demir', daysAgo(7, 10));
+  insertHistory.run(t5, it2, 'status', S.new, S.assigned, daysAgo(7, 10));
+  insertHistory.run(t5, it2, 'status', S.assigned, S.in_progress, daysAgo(7, 11));
+  insertHistory.run(t5, it2, 'status', S.in_progress, S.resolved, daysAgo(6, 10));
+  insertHistory.run(t5, emp1, 'status', S.resolved, S.closed, daysAgo(6, 12));
 
   console.log('Örnek veriler eklendi: 1 admin, 2 IT personeli, 2 çalışan, 5 örnek ticket.');
   console.log('Demo giriş bilgileri için ana README.md dosyasına bakın.');

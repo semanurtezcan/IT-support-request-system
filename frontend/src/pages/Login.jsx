@@ -46,7 +46,7 @@ export default function Login() {
           <div className="mt-10 border-t border-white/10 pt-8">
             <div className="inline-flex items-center gap-2 rounded border border-white/15 px-3 py-2 font-mono text-xs text-white/70">
               <Ticket size={14} />
-              TCK-2026-000001
+              TCK-{new Date().getFullYear()}-000001
             </div>
             <p className="mt-2 text-xs text-white/40">Her talep, oluşturulduğu anda otomatik bir takip numarası alır.</p>
           </div>

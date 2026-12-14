@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
-const { authenticate, asyncHandler, ApiError } = require('../middleware');
+const { authenticate, asyncHandler, ApiError, asText, isEmail } = require('../middleware');
 
 const router = express.Router();
 
@@ -13,10 +13,11 @@ function publicUser(u) {
 }
 
 router.post('/login', asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) throw new ApiError(400, 'E-posta ve şifre zorunludur.');
+  const email = asText(req.body.email).toLowerCase();
+  const { password } = req.body;
+  if (!email || typeof password !== 'string' || !password) throw new ApiError(400, 'E-posta ve şifre zorunludur.');
 
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(String(email).toLowerCase().trim());
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     throw new ApiError(401, 'E-posta veya şifre hatalı.');
   }
@@ -36,17 +37,21 @@ router.get('/me', authenticate, (req, res) => {
 });
 
 router.put('/profile', authenticate, asyncHandler(async (req, res) => {
-  const { full_name, phone, email } = req.body;
-  if (!full_name || !full_name.trim()) throw new ApiError(400, 'Ad soyad boş olamaz.');
+  const fullName = asText(req.body.full_name);
+  if (!fullName) throw new ApiError(400, 'Ad soyad boş olamaz.');
 
-  if (email && email.toLowerCase().trim() !== req.user.email) {
-    const exists = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email.toLowerCase().trim(), req.user.id);
+  const emailInput = asText(req.body.email).toLowerCase();
+  if (emailInput && !isEmail(emailInput)) throw new ApiError(400, 'Geçerli bir e-posta adresi girin.');
+  const email = emailInput || req.user.email;
+
+  if (email !== req.user.email) {
+    const exists = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(email, req.user.id);
     if (exists) throw new ApiError(409, 'Bu e-posta adresi zaten kullanılıyor.');
   }
 
   db.prepare(`
     UPDATE users SET full_name = ?, phone = ?, email = ?, updated_at = datetime('now') WHERE id = ?
-  `).run(full_name.trim(), phone || null, (email || req.user.email).toLowerCase().trim(), req.user.id);
+  `).run(fullName, asText(req.body.phone) || null, email, req.user.id);
 
   const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
   res.json({ user: publicUser(updated) });
@@ -54,7 +59,9 @@ router.put('/profile', authenticate, asyncHandler(async (req, res) => {
 
 router.put('/password', authenticate, asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  if (!currentPassword || !newPassword) throw new ApiError(400, 'Mevcut ve yeni şifre zorunludur.');
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
+    throw new ApiError(400, 'Mevcut ve yeni şifre zorunludur.');
+  }
   if (newPassword.length < 6) throw new ApiError(400, 'Yeni şifre en az 6 karakter olmalıdır.');
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
