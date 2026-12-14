@@ -1,0 +1,8 @@
+node_modules/
+.env
+itdesk.sqlite
+itdesk.sqlite-shm
+itdesk.sqlite-wal
+uploads/*
+!uploads/.gitkeep
+npm-debug.log*

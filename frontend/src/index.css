@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  /* Marka paleti */
+  --color-ink: #16213a;
+  --color-ink-light: #253656;
+  --color-paper: #f6f5f1;
+  --color-surface: #ffffff;
+  --color-line: #ddd9cf;
+  --color-slate: #5c6570;
+  --color-amber: #d98e3c;
+  --color-amber-dark: #b9752b;
+  --color-teal: #3e7c7b;
+  --color-teal-dark: #2f6160;
+
+  /* Durum renkleri */
+  --color-status-new: #5b7fa6;
+  --color-status-assigned: #8b6fb5;
+  --color-status-progress: #d98e3c;
+  --color-status-waiting: #c96a4b;
+  --color-status-resolved: #3f8f5f;
+  --color-status-closed: #8a8f98;
+
+  /* Öncelik renkleri */
+  --color-priority-low: #7c8894;
+  --color-priority-medium: #3e7c7b;
+  --color-priority-high: #d98e3c;
+  --color-priority-critical: #c43d3d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: var(--color-amber);
+  color: var(--color-ink);
+}
+
+/* Klavye ile gezinimde görünür odak halkası (erişilebilirlik) */
+:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
+}
+
+/* İnce, sessiz kaydırma çubuğu */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-slate); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
