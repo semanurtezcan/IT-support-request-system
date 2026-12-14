@@ -1,5 +1,7 @@
 # İT Destek Merkezi
 
+[![CI](https://github.com/semanurtezcan/IT-support-request-system/actions/workflows/ci.yml/badge.svg)](https://github.com/semanurtezcan/IT-support-request-system/actions/workflows/ci.yml)
+
 Şirket içi IT taleplerinin (donanım, yazılım, ağ, e-posta, yazıcı, hesap/şifre vb.) ticket
 olarak bildirildiği, IT ekibi tarafından yönetildiği ve yöneticinin sistemi/istatistikleri
 takip edebildiği tam kapsamlı bir web uygulaması.
@@ -12,8 +14,9 @@ takip edebildiği tam kapsamlı bir web uygulaması.
 **Roller:** Employee (Çalışan), IT Staff (IT Personeli), Admin — yetkilendirme hem frontend
 (görünüm/route koruması) hem backend (her uç noktada rol kontrolü) tarafında uygulanır.
 
-- **Çalışan:** giriş yapma, ticket oluşturma (opsiyonel dosya/ekran görüntüsü ile), kendi
-  ticketlarını görme, ticket detayı ve durum takibi, yorum yazma, "Sorunum çözüldü" /
+- **Çalışan:** giriş yapma, ticket oluşturma (öncelik seçimi — varsayılan Orta — ve opsiyonel
+  dosya/ekran görüntüsü ile), kendi ticketlarını görme, ticket detayı ve durum takibi, yorum
+  yazma (IT'nin sorusunu yanıtlayınca ticket otomatik "İşlemde"ye döner), "Sorunum çözüldü" /
   "Sorun devam ediyor" onayı, bildirimler, profil düzenleme.
 - **IT Personeli:** tüm ticketları görme/filtreleme/arama, ticketı üzerine alma, başka
   personele atama, durum ve öncelik değiştirme, yorum + dahili not ekleme (çalışan göremez),
@@ -23,13 +26,38 @@ takip edebildiği tam kapsamlı bir web uygulaması.
   yönetimi, departman ve kategori yönetimi.
 - **Ticket sistemi:** otomatik ticket numarası (`TCK-YYYY-000001`), 6 durum (Yeni → Atandı →
   İşlemde ⇄ Kullanıcıdan Yanıt Bekleniyor → Çözüldü → Kapatıldı), 4 öncelik seviyesi
-  (varsayılan: Orta), tüm durum geçişleri **backend'de** doğrulanır.
+  (varsayılan: Orta), tüm durum geçişleri **backend'de** doğrulanır; oluşturma, durum, öncelik,
+  atama ve düzenleme değişiklikleri ticket geçmişine yazılır.
+
+## Ekran Görüntüleri
+
+Görüntüler uygulamanın gerçek arayüzünden, örnek verilerle alınmıştır.
+
+**Admin — Dashboard** (durum/öncelik/kategori dağılımı, IT iş yükü, son ticketlar)
+
+![Admin dashboard](docs/screenshots/admin-dashboard.png)
+
+**IT Personeli — Ticket detayı** (yorumlar, dahili not, dosya eki, ticket geçmişi, durum/öncelik/atama işlemleri)
+
+![Ticket detayı](docs/screenshots/ticket-detail.png)
+
+**IT Personeli — Ticket listesi** (sekmeler, arama ve filtreler)
+
+![Ticket listesi](docs/screenshots/ticket-list.png)
+
+| Giriş | Çalışan — yeni ticket |
+|-------|------------------------|
+| ![Giriş ekranı](docs/screenshots/login.png) | ![Yeni ticket formu](docs/screenshots/new-ticket.png) |
+
+**Çalışan — çözüm onayı** ("Sorunum çözüldü" / "Sorun devam ediyor")
+
+![Çözüm onayı](docs/screenshots/employee-resolution.png)
 
 ## Teknoloji Yığını
 
 | Katman   | Teknoloji |
 |----------|-----------|
-| Backend  | Node.js (≥ 22.5), Express 5, SQLite (yerleşik `node:sqlite`), JWT, bcrypt, multer |
+| Backend  | Node.js (≥ 22.13), Express 5, SQLite (yerleşik `node:sqlite`), JWT, bcrypt, multer |
 | Frontend | React 19, Vite 8, React Router, Tailwind CSS 4, Recharts, Lucide Icons |
 
 Veritabanı için Node'un **yerleşik `node:sqlite` modülü** kullanıldı — ek bir veritabanı
@@ -46,9 +74,10 @@ IT-support-request-system/
 │   │   ├── app.js         # Express uygulaması ve rota bağlantıları
 │   │   ├── db.js          # şema + otomatik seed
 │   │   ├── constants.js   # durum/öncelik/rol tanımları ve durum geçiş kuralları
-│   │   ├── middleware.js  # JWT doğrulama + rol kontrolü
+│   │   ├── middleware.js  # JWT doğrulama, rol kontrolü, girdi doğrulama yardımcıları, hata yöneticisi
 │   │   ├── services.js    # bildirim/geçmiş/ticket sorgu yardımcıları
 │   │   └── seed.js        # veritabanını sıfırlayıp örnek verileri yeniden yükler
+│   ├── test/              # API entegrasyon testleri (npm test)
 │   ├── uploads/           # yüklenen dosyalar (kimlik doğrulamalı indirme)
 │   ├── .env.example       # ortam değişkenleri şablonu
 │   └── server.js
@@ -58,13 +87,16 @@ IT-support-request-system/
 │       ├── components/    # Layout, Modal, Badges, ProtectedRoute, ErrorBoundary, ...
 │       ├── context/       # AuthContext (JWT oturum yönetimi), ToastContext, ConfirmContext
 │       └── services/      # api.js (axios + tüm uç nokta çağrıları)
+├── docs/screenshots/      # README'deki ekran görüntüleri
+├── .github/workflows/     # CI: backend testleri + frontend lint/derleme
 └── README.md
 ```
 
 ## Kurulum ve Çalıştırma
 
-**Ön koşullar:** [Node.js](https://nodejs.org) **22.5 veya üzeri** (`node -v` ile kontrol
-edin; bu proje v22.22 ile geliştirildi) ve Git.
+**Ön koşullar:** [Node.js](https://nodejs.org) **22.13 veya üzeri** (`node -v` ile kontrol
+edin; yerleşik `node:sqlite` modülü bu sürümden itibaren ek bir bayrak gerektirmez) ve Git.
+Proje Node 22 ile geliştirilmiş ve test edilmiştir.
 
 ### 0) Projeyi indirin
 
@@ -124,6 +156,27 @@ oluşturulur. Giriş ekranında ayrıca gösterilmezler; gerçek bir ortamda kul
 | Çalışan       | mehmet.kaya@sirket.com       | Calisan123!    |
 | Çalışan       | ayse.sahin@sirket.com        | Calisan123!    |
 
+## Testler
+
+Backend için 70'in üzerinde API entegrasyon testi vardır (Node'un yerleşik test çalıştırıcısı
+ile; ek bir paket gerekmez). Testler kendi içinde geçici bir veritabanı ve yükleme klasörü
+kullanır, bu yüzden gerçek verilerinize dokunmaz ve sunucunun açık olmasını gerektirmez:
+
+```bash
+cd backend
+npm install
+npm test
+```
+
+Kapsam: kimlik doğrulama ve rol yetkileri, ticket oluşturma/erişim kuralları, durum geçişleri
+ve tarih alanları, çalışanın çözüm yanıtı, öncelik/atama/düzenleme ve ticket geçmişi, yorumlar
+ve dahili notlar, dosya yükleme kuralları (tür, boyut, Türkçe dosya adı, dahili not eklerinin
+gizliliği), kullanıcı/departman/kategori yönetimi, dashboard, filtre/arama/sayfalama ve hatalı
+girdi (bozuk JSON, yanlış tipte alanlar) davranışı.
+
+GitHub'a her gönderimde bu testler ve frontend için `npm run lint` + `npm run build`
+otomatik olarak çalışır (bkz. `.github/workflows/ci.yml`).
+
 ## Veritabanı Şeması
 
 Sekiz tablodan oluşan ilişkisel bir şema kullanılır (yabancı anahtarlar ve indeksler
@@ -135,7 +188,7 @@ Sekiz tablodan oluşan ilişkisel bir şema kullanılır (yabancı anahtarlar ve
 - `comments` — yorumlar ve dahili notlar (`is_internal`)
 - `attachments` — ticket ve yorumlara bağlı dosyalar
 - `notifications` — kullanıcı bazlı bildirimler (okundu / okunmadı)
-- `ticket_history` — durum, öncelik ve atama değişikliklerinin kaydı
+- `ticket_history` — oluşturma, durum, öncelik, atama ve düzenleme (başlık/açıklama/kategori) değişikliklerinin kaydı
 
 ## Ticket Durum Akışı
 
@@ -156,10 +209,14 @@ IT Personeli ve Admin'in yapabileceği geçişler backend'de zorunlu olarak kont
 
 - Çözüldü durumunda çalışan **"sorun devam ediyor"** derse ticket otomatik **İşlemde**'ye
   döner; **"sorunum çözüldü"** derse **Kapatıldı**'ya geçer.
+- Ticket **Kullanıcıdan Yanıt Bekleniyor** durumundayken çalışan yorum yazarsa (IT'nin sorusunu
+  yanıtlarsa) ticket otomatik **İşlemde**'ye döner ve atanan personele bildirim gider.
+- Tarih alanları: **Çözüldü**'ye geçince çözülme tarihi, **Kapatıldı**'ya geçince kapanma tarihi
+  yazılır (çözülme tarihi korunur); ticket yeniden açılırsa ikisi de temizlenir.
 - Geçersiz bir durum geçişi denendiğinde backend isteği reddeder (örn. Yeni'den doğrudan
   Kapatıldı'ya geçilemez).
-- Tüm durum/öncelik/atama değişiklikleri "Ticket Geçmişi" (IT Personeli/Admin görünümü)
-  altında loglanır.
+- Tüm oluşturma/durum/öncelik/atama/düzenleme değişiklikleri "Ticket Geçmişi" (IT Personeli/Admin
+  görünümü) altında loglanır; değişmeyen bir değer tekrar gönderilirse geçmişe satır eklenmez.
 
 ## API Özeti
 
@@ -174,7 +231,7 @@ erişebilir; kapsam yine de role göre daraltılır (örn. çalışan yalnızca 
 | PUT | `/api/auth/profile` | Giriş yapmış | Ad, e-posta, telefon güncelle |
 | PUT | `/api/auth/password` | Giriş yapmış | Şifre değiştir |
 | GET | `/api/tickets` | Giriş yapmış | Listele; filtreler: `status`, `priority`, `category_id`, `department_id`, `assigned_to`, `search`, `scope` (`mine` / `unassigned`), `page`, `pageSize` |
-| POST | `/api/tickets` | Giriş yapmış | Ticket oluştur (öncelik varsayılan: Orta) |
+| POST | `/api/tickets` | Giriş yapmış | Ticket oluştur (`priority` isteğe bağlı; varsayılan: Orta) |
 | GET | `/api/tickets/:id` | Giriş yapmış | Ticket detayı |
 | PUT | `/api/tickets/:id` | Çalışan (kendi ticketı, yalnızca "Yeni" durumda) / Admin | Başlık, açıklama, kategori düzenle |
 | PUT | `/api/tickets/:id/take` | IT Personeli, Admin | Ticketı üzerine al (yalnızca "Yeni" durumda) |
@@ -186,8 +243,8 @@ erişebilir; kapsam yine de role göre daraltılır (örn. çalışan yalnızca 
 | GET | `/api/tickets/:id/comments` | Giriş yapmış | Yorumlar (dahili notları çalışan görmez) |
 | POST | `/api/tickets/:id/comments` | Giriş yapmış | Yorum ekle (`is_internal` yalnızca IT Personeli/Admin için geçerli) |
 | GET | `/api/tickets/:id/attachments` | Giriş yapmış | Ticket dosyaları |
-| POST | `/api/tickets/:id/attachments` | Giriş yapmış | Dosya yükle (`multipart/form-data`, alan adı `file`, en fazla 10 MB, opsiyonel `comment_id`) |
-| GET | `/api/tickets/:id/attachments/:attachmentId/download` | Giriş yapmış | Dosya indir |
+| POST | `/api/tickets/:id/attachments` | Giriş yapmış | Dosya yükle (`multipart/form-data`, alan adı `file`, en fazla 10 MB; PNG/JPG/GIF/WebP, PDF, TXT/CSV, Word/Excel, ZIP; opsiyonel `comment_id`) |
+| GET | `/api/tickets/:id/attachments/:attachmentId/download` | Giriş yapmış | Dosya indir (dahili notlara bağlı dosyaları çalışan göremez) |
 | GET | `/api/notifications` | Giriş yapmış | Bildirimler ve okunmamış sayısı |
 | PUT | `/api/notifications/:id/read` | Giriş yapmış | Bildirimi okundu işaretle |
 | PUT | `/api/notifications/read-all` | Giriş yapmış | Tümünü okundu işaretle |
@@ -209,7 +266,7 @@ erişebilir; kapsam yine de role göre daraltılır (örn. çalışan yalnızca 
 
 - **`HATA: JWT_SECRET tanımlı değil`:** `backend/.env` dosyası eksik. `backend` klasöründe
   `.env.example` dosyasını `.env` olarak kopyalayın (bkz. Kurulum, adım 1).
-- **`node:sqlite` bulunamadı / import hatası:** Node sürümünüz 22.5'ten eski demektir.
+- **`node:sqlite` bulunamadı / import hatası:** Node sürümünüz 22.13'ten eski demektir.
   `node -v` ile kontrol edin ve güncel LTS sürümü kurun.
 - **"Port already in use" / port hatası:** 5000 (backend) veya 5173 (frontend) portu
   başka bir uygulama tarafından kullanılıyor olabilir. `backend/.env` içindeki `PORT`
@@ -226,7 +283,13 @@ durumdadır, ancak aşağıdaki noktalar bilinçli olarak basitleştirilmiştir:
 - Bildirimler yalnızca **uygulama içi**dir (30 saniyede bir güncellenir); e-posta/push
   bildirimi yoktur.
 - Dosya yüklemeleri sunucu diskinde (`backend/uploads`) tutulur; bulut depolama
-  entegrasyonu yoktur. Maksimum dosya boyutu 10 MB'dir.
+  entegrasyonu yoktur. Maksimum dosya boyutu 10 MB'dir; izin verilen türler dışındaki
+  dosyalar reddedilir ancak içerik için virüs taraması yapılmaz.
+- Giriş denemelerine hız sınırı (rate limiting) ve hesap kilitleme yoktur. İnternete açık bir
+  ortamda ters vekil/WAF veya `express-rate-limit` gibi bir katman eklenmelidir.
+- Oturum (JWT) süresi varsayılan 7 gündür (`JWT_EXPIRES_IN` ile değiştirilebilir). Kullanıcının
+  rolü ve aktif/pasif durumu her istekte veritabanından okunduğu için pasifleştirilen veya
+  rolü değişen kullanıcı oturumu açık olsa bile hemen etkilenir.
 - Kullanıcı kaydı yalnızca Admin üzerinden yapılır (herkese açık kayıt formu yoktur).
 - `.env` dosyası repoya dahil edilmez; gerçek bir ortamda `JWT_SECRET` mutlaka uzun ve
   rastgele bir değerle değiştirilmelidir.
