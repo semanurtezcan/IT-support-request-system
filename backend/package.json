@@ -4,7 +4,7 @@
   "description": "IT Destek Merkezi - backend API",
   "main": "server.js",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
@@ -25,5 +25,8 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "overrides": {
+    "minimatch": "^11.0.13"
   }
 }
